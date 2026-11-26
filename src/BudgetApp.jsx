@@ -629,12 +629,13 @@ export default function BudgetApp({ currentUser, onLogout }) {
     logAudit(`"${ln.itemName}" (${prId}) marked Ready for PO by Purchase Manager at ${fmtRate(rate)}${rate > ln.finalRate ? ` (above the approved rate of ${fmtRate(ln.finalRate)})` : ""}.`);
   }
 
-  /* The President sends a whole PR back. The server deletes it and releases the budget it committed
-     (utils/sendBack.js); the change then comes in like anyone else's. Returns an error message, or null. */
-  async function sendBackPR(prId, reason) {
+  /* The President sends a whole PR — or, with lineId, one line of it — back. The server deletes it and
+     releases the budget it committed (utils/sendBack.js); the change then comes in like anyone else's.
+     Returns an error message, or null. */
+  async function sendBackPR(prId, reason, lineId = null) {
     try {
       await sync.current.flushNow(); // anything still unsaved here goes up first
-      await api(`/prs/${encodeURIComponent(prId)}/send-back`, { method: "POST", body: { reason, ts: nowStamp() } });
+      await api(`/prs/${encodeURIComponent(prId)}/send-back`, { method: "POST", body: { reason, ts: nowStamp(), ...(lineId ? { lineId } : {}) } });
       await sync.current.poll().catch(() => {});
       return null;
     } catch (err) {
@@ -978,7 +979,7 @@ export default function BudgetApp({ currentUser, onLogout }) {
         )}
         {!readOnly && ACTION_TABS.has(tab) && !canEdit(tab) && (
           <div style={{ background: "#EAF0FB", border: "1px solid #C7D6EF", borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 12.5, color: C.blue, fontWeight: 600 }}>
-            View only — your login can see this screen but not change anything on it{tab === "issuepo" && signAs ? ", apart from signing your own box on a PO" : ""}{tab === "pmqueue" && canSendBack ? ", apart from sending a whole PR back" : ""}.
+            View only — your login can see this screen but not change anything on it{tab === "issuepo" && signAs ? ", apart from signing your own box on a PO" : ""}{tab === "pmqueue" && canSendBack ? ", apart from sending a PR or a line of it back" : ""}.
           </div>
         )}
         {tab === "dashboard" && (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { C, th, thR, cellInput, btnStyle } from "../../theme.js";
 import { fmtNum, fmtRate, round2 } from "../../utils/format.js";
 import { matchesQuery } from "../../utils/search.js";
@@ -18,7 +18,7 @@ export default function PurchaseManagerTab({ prs, pos, pmSetRate, pmSetQty, pmSe
   return (
     <div>
       <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Purchase Manager — Consolidated PRs</div>
-      <div style={{ fontSize: 12.5, color: "#9AA1AC", marginBottom: 14 }}>Set the rate you are buying at — lower or higher than the approved rate. A rate above the approved one is allowed but flagged and recorded in the audit trail. The quantity can be adjusted up or down as needed; a reduction sends the units not bought back to the approved balance. If an item is bought in another unit (cloth by the metre), pick the unit and type the quantity in it: the rate follows so the amount stays the same, and the budget item switches to that unit too. Once a line is marked Ready for PO, use Edit to change its rate, quantity or unit; after its PO is issued, use Edit on the Issue PO tab (until goods are received). Specs are locked at this stage. The President can send a whole PR back while none of it is on a PO: it is deleted, and its approved quantities return to the balance on Raise Purchase Requisition so it can be raised again.</div>
+      <div style={{ fontSize: 12.5, color: "#9AA1AC", marginBottom: 14 }}>Set the rate you are buying at — lower or higher than the approved rate. A rate above the approved one is allowed but flagged and recorded in the audit trail. The quantity can be adjusted up or down as needed; a reduction sends the units not bought back to the approved balance. If an item is bought in another unit (cloth by the metre), pick the unit and type the quantity in it: the rate follows so the amount stays the same, and the budget item switches to that unit too. Once a line is marked Ready for PO, use Edit to change its rate, quantity or unit; after its PO is issued, use Edit on the Issue PO tab (until goods are received). Specs are locked at this stage. The President can send a whole PR back while none of it is on a PO, or a single line (⋯ on its row, then Send back) while that line isn't on a PO: what is sent back is deleted, and its approved quantities return to the balance on Raise Purchase Requisition so it can be raised again.</div>
       {relevantPrs.length > 0 && <div style={{ display: "flex", marginBottom: 14 }}><SearchBox value={query} onChange={setQuery} placeholder="Search PR no., item, head, vendor, status…" /></div>}
       {relevantPrs.length === 0 && <div style={{ ...cardStyle, textAlign: "center", color: "#9AA1AC", padding: 40 }}>Nothing to negotiate right now.</div>}
       {relevantPrs.length > 0 && !relevantPrs.some((pr) => shown(pr).length) && <div style={{ ...cardStyle, textAlign: "center", color: "#9AA1AC", padding: 40 }}>No lines match "{query.trim()}".</div>}
@@ -42,7 +42,8 @@ export default function PurchaseManagerTab({ prs, pos, pmSetRate, pmSetQty, pmSe
                   {/* keyed by unit too: once a unit change is made, the row starts afresh in the new unit */}
                   {lines.map((ln) => (
                     <PMLineRow key={`${ln.lineId}:${unitOf(ln)}`} pr={pr} ln={ln} pmSetRate={pmSetRate} pmSetQty={pmSetQty} pmSetUnit={pmSetUnit}
-                      unitBlock={unitBlock} pmMarkReady={pmMarkReady} readOnly={readOnly} />
+                      unitBlock={unitBlock} pmMarkReady={pmMarkReady} readOnly={readOnly}
+                      sendBack={canSendBack && <LineMenu><SendBackButton pr={pr} ln={ln} block={sendBackBlock(pr, pos, ln.lineId)} sendBackPR={sendBackPR} /></LineMenu>} />
                   ))}
                 </tbody>
               </table>
@@ -54,27 +55,67 @@ export default function PurchaseManagerTab({ prs, pos, pmSetRate, pmSetQty, pmSe
   );
 }
 
-/* The President's alone: the whole PR is deleted and its approved quantities go back to the balance on Raise PR. */
-function SendBackButton({ pr, block, sendBackPR }) {
+/* The President's alone: the whole PR — or, given `ln`, just that line — is deleted and its approved
+   quantities go back to the balance on Raise PR. The last line left on a PR takes the PR with it. */
+function SendBackButton({ pr, ln, block, sendBackPR }) {
   const [busy, setBusy] = useState(false);
   async function go() {
-    const reason = window.prompt(`Send ${pr.id} back?\n\nThe whole requisition (${pr.lines.length} line(s)) is deleted and the budget it holds goes back to the balance on Raise Purchase Requisition, so it can be raised again. This cannot be undone.\n\nReason (optional, kept in the audit trail):`, "");
+    const what = !ln
+      ? `${pr.id} back?\n\nThe whole requisition (${pr.lines.length} line(s)) is deleted`
+      : pr.lines.length > 1
+        ? `"${ln.itemName}" (${fmtNum(ln.finalQty)} ${unitOf(ln)}) on ${pr.id} back?\n\nOnly this line is removed from the requisition`
+        : `"${ln.itemName}" back?\n\nIt is the only line on ${pr.id}, so the whole requisition is deleted`;
+    const reason = window.prompt(`Send ${what} and the budget it holds goes back to the balance on Raise Purchase Requisition, so it can be raised again. This cannot be undone.\n\nReason (optional, kept in the audit trail):`, "");
     if (reason === null) return;
     setBusy(true);
-    const err = await sendBackPR(pr.id, reason.trim());
+    const err = await sendBackPR(pr.id, reason.trim(), ln ? ln.lineId : null);
     setBusy(false);
     if (err) window.alert(err);
   }
   const off = !!block || busy;
   return (
-    <button onClick={go} disabled={off} title={block || "Delete this requisition and return its quantities to the Raise PR balance"}
-      style={{ ...btnStyle(C.red), fontSize: 11, padding: "4px 10px", flexShrink: 0, opacity: off ? 0.5 : 1, cursor: block ? "not-allowed" : busy ? "wait" : "pointer" }}>
+    <button onClick={go} disabled={off} title={block || (ln ? "Remove this line and return its quantity to the Raise PR balance" : "Delete this requisition and return its quantities to the Raise PR balance")}
+      style={{ ...btnStyle(C.red), ...(ln ? { background: "transparent", color: C.red, border: "none", width: "100%", textAlign: "left", whiteSpace: "nowrap" } : {}), fontSize: ln ? 12 : 11, padding: "4px 10px", flexShrink: 0, opacity: off ? 0.5 : 1, cursor: block ? "not-allowed" : busy ? "wait" : "pointer" }}>
       {busy ? "Sending back…" : "Send back"}
     </button>
   );
 }
 
-function PMLineRow({ pr, ln, pmSetRate, pmSetQty, pmSetUnit, unitBlock, pmMarkReady, readOnly }) {
+/* A ⋯ button that opens a small menu (the line's Send back), so it isn't out on every row. The menu is
+   fixed-positioned so the table's scroll box doesn't clip it; it closes on any click or scroll elsewhere. */
+function LineMenu({ children }) {
+  const [at, setAt] = useState(null);
+  const btn = useRef(null);
+  const menu = useRef(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null); };
+    const shut = () => setAt(null);
+    document.addEventListener("mousedown", close);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("scroll", shut, true); window.removeEventListener("resize", shut); };
+  }, [at]);
+  function toggle() {
+    if (at) { setAt(null); return; }
+    const r = btn.current.getBoundingClientRect();
+    setAt({ top: r.bottom + 4, right: window.innerWidth - r.right });
+  }
+  return (
+    <>
+      <button ref={btn} onClick={toggle} title="More" aria-label="More actions"
+        style={{ marginLeft: 6, background: at ? "#F0EFEA" : "transparent", border: "none", borderRadius: 6, cursor: "pointer", color: "#6B7280", fontSize: 16, lineHeight: 1, padding: "2px 6px", verticalAlign: "middle" }}>⋯</button>
+      {at && (
+        <div ref={menu} onClick={() => setAt(null)}
+          style={{ position: "fixed", top: at.top, right: at.right, zIndex: 50, background: "#fff", border: "1px solid #E5E3DC", borderRadius: 8, boxShadow: "0 6px 20px rgba(0,0,0,0.12)", padding: 4, minWidth: 120 }}>
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
+function PMLineRow({ pr, ln, pmSetRate, pmSetQty, pmSetUnit, unitBlock, pmMarkReady, readOnly, sendBack }) {
   const current = ln.pmRate || ln.finalRate;
   const ready = ln.status === "Ready for PO";
   const lineUnit = unitOf(ln);
@@ -165,6 +206,7 @@ function PMLineRow({ pr, ln, pmSetRate, pmSetQty, pmSetUnit, unitBlock, pmMarkRe
           <button onClick={save} style={{ ...btnStyle(C.navy), ...smallBtn, marginRight: 6 }}>Save</button>
           <button onClick={cancel} style={{ ...btnStyle(C.grey), ...smallBtn }}>Cancel</button>
         </>}
+        {!converting && !editing && sendBack}
       </td>
     </tr>
   );
