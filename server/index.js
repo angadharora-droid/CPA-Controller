@@ -15,6 +15,7 @@ import { verifySsoToken, directoryGuard } from "./ssoClient.js";
 import { openStore, SLICES, revsOf } from "./store.js";
 import { writableSlices, signBoxOf, viewsOnly, canSendBackPR } from "../src/data/access.js";
 import { sendBackPlan, sendBackNote } from "../src/utils/sendBack.js";
+import { credentialProblem } from "../src/utils/credential.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 5000;
@@ -245,6 +246,19 @@ app.post("/api/login", async (req, res) => {
   if (user.failedAttempts || user.lockedUntil) await User.updateOne({ _id: user._id }, { $set: { failedAttempts: 0, lockedUntil: null } });
   const token = jwt.sign({ sub: user.userId, name: user.name, role: user.role, isAdmin: !!user.isAdmin }, JWT_SECRET, { expiresIn: TOKEN_TTL });
   res.json({ token, user: publicUser(user) });
+});
+
+/* A login changes its own PIN or password (src/utils/credential.js says what is allowed). A wrong current
+   one is a 400, not a 401: the session itself is still good. body = { current, next }. */
+app.post("/api/password", requireAuth, async (req, res) => {
+  const { current, next } = req.body || {};
+  const user = await User.findOne({ userId: req.user.sub });
+  if (!user) return res.status(401).json({ error: "Not signed in." });
+  if (!bcrypt.compareSync(String(current || ""), user.passwordHash)) return res.status(400).json({ error: "Your current PIN/password is wrong." });
+  const problem = credentialProblem(next);
+  if (problem) return res.status(400).json({ error: problem });
+  await User.updateOne({ _id: user._id }, { $set: { passwordHash: bcrypt.hashSync(String(next), 10) } });
+  res.json({ ok: true });
 });
 
 /* Central sign-on from the CPG portal. The browser brings a hand-off token; the auth service says which

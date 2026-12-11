@@ -22,6 +22,7 @@ import ReceiveGoodsTab from "./components/tabs/ReceiveGoodsTab.jsx";
 import ReportsTab from "./components/tabs/ReportsTab.jsx";
 import AuditTab from "./components/tabs/AuditTab.jsx";
 import DemoTab from "./components/tabs/DemoTab.jsx";
+import ChangePassword from "./components/ChangePassword.jsx";
 
 /* Tabs with something to change on them; on these a login without edit rights is told it can only view. */
 const ACTION_TABS = new Set(["freeze", "raisepr", "vpdesk", "president2nd", "pmqueue", "issuepo", "receive", "demo"]);
@@ -88,6 +89,7 @@ export default function BudgetApp({ currentUser, onLogout }) {
   const [tolerancePct, setTolerancePct] = useState(5);            // good-to-approve lane threshold
   const [secondApprovalPct, setSecondApprovalPct] = useState(15); // President's 2nd-approval threshold
   const [tab, setTab] = useState("dashboard");
+  const [changingPassword, setChangingPassword] = useState(false);
   const [query, setQuery] = useState("");
   const [ceilOverrides, setCeilOverrides] = useState({});
   const HEADS = useMemo(
@@ -933,6 +935,10 @@ export default function BudgetApp({ currentUser, onLogout }) {
               <div style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>{currentUser.name}</div>
               <div style={{ fontSize: 11, color: C.gold, fontWeight: 700 }}>{currentUser.role}</div>
             </div>
+            <button onClick={() => setChangingPassword(true)}
+              style={{ background: "transparent", color: "#E8ECF3", border: `1px solid ${C.gold}`, borderRadius: 8, padding: "8px 14px", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
+              PIN / Password
+            </button>
             <button onClick={onLogout}
               style={{ background: "transparent", color: "#E8ECF3", border: `1px solid ${C.gold}`, borderRadius: 8, padding: "8px 14px", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
               Logout
@@ -1026,6 +1032,7 @@ export default function BudgetApp({ currentUser, onLogout }) {
           <DemoTab {...{ items, HEADS, headFreeze, freezeHead, submitBundledPR, vpDecideLine, setTab, cardStyle }} readOnly={!canEdit("demo")} />
         )}
       </div>
+      {changingPassword && <ChangePassword onClose={() => setChangingPassword(false)} />}
     </div>
   );
 }
