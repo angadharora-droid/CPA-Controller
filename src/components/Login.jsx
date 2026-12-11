@@ -57,8 +57,8 @@ export default function Login({ onLogin }) {
           <input value={id} onChange={(e) => setId(e.target.value)} placeholder="Enter your user ID"
             autoFocus autoComplete="username" style={{ ...inputStyle, marginBottom: 14 }} />
 
-          <label style={{ fontSize: 11.5, fontWeight: 700, color: "#6B7280", display: "block", marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.5 }}>Password</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password"
+          <label style={{ fontSize: 11.5, fontWeight: 700, color: "#6B7280", display: "block", marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.5 }}>PIN or password</label>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="6-digit PIN or password"
             autoComplete="current-password" style={{ ...inputStyle, marginBottom: 16 }} />
 
           {error && (

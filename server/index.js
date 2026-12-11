@@ -39,7 +39,11 @@ const userSchema = new mongoose.Schema({
   /* Once full administrative access; since 2026-10-15 it grants nothing. What each login may change is
      set in src/data/access.js. */
   isAdmin: { type: Boolean, default: false },
+  /* Holds a password or a 6-digit PIN — both are hashed the same way. */
   passwordHash: { type: String, required: true },
+  /* Wrong sign-in tries in a row, and the lock they set (see /api/login). */
+  failedAttempts: { type: Number, default: 0 },
+  lockedUntil: { type: Date, default: null },
 });
 const User = mongoose.model("User", userSchema);
 
@@ -217,13 +221,28 @@ app.use("/api", (req, res, next) => {
   res.status(426).json({ error: "This page is out of date. Refresh the browser to load the latest version.", code: "APP_OUTDATED" });
 });
 
+/* Sign-in takes the login's PIN or password (same field, same hash). MAX_TRIES wrong ones in a row lock
+   the login for LOCK_MINUTES, even against the right one; kept on the account, so it holds across restarts. */
+const MAX_TRIES = 5;
+const LOCK_MINUTES = 5;
+
 app.post("/api/login", async (req, res) => {
   const { id, password } = req.body || {};
-  if (!id || !password) return res.status(400).json({ error: "User ID and password are required." });
+  if (!id || !password) return res.status(400).json({ error: "User ID and PIN or password are required." });
   const user = await User.findOne({ userId: String(id).trim().toLowerCase() });
-  if (!user || !bcrypt.compareSync(String(password), user.passwordHash)) {
-    return res.status(401).json({ error: "Invalid user ID or password. Please try again." });
+  if (!user) return res.status(401).json({ error: "Invalid user ID or PIN/password. Please try again." });
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    const minutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+    return res.status(423).json({ error: `Too many attempts. Try again in ${minutes} minute(s).` });
   }
+  if (!bcrypt.compareSync(String(password), user.passwordHash)) {
+    const after = await User.findOneAndUpdate({ _id: user._id }, { $inc: { failedAttempts: 1 } }, { returnDocument: "after" });
+    if (after && after.failedAttempts >= MAX_TRIES) {
+      await User.updateOne({ _id: user._id }, { $set: { failedAttempts: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000) } });
+    }
+    return res.status(401).json({ error: "Invalid user ID or PIN/password. Please try again." });
+  }
+  if (user.failedAttempts || user.lockedUntil) await User.updateOne({ _id: user._id }, { $set: { failedAttempts: 0, lockedUntil: null } });
   const token = jwt.sign({ sub: user.userId, name: user.name, role: user.role, isAdmin: !!user.isAdmin }, JWT_SECRET, { expiresIn: TOKEN_TTL });
   res.json({ token, user: publicUser(user) });
 });
